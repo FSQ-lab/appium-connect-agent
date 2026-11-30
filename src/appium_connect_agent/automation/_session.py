@@ -163,6 +163,10 @@ _XCUITEST_PAGE_SOURCE_ATTRIBUTES = frozenset(
         "customActions",
     }
 )
+_DEFAULT_XCUITEST_PAGE_SOURCE_EXCLUDED_ATTRIBUTES: tuple[str, ...] = (
+    "visible",
+    "accessible",
+)
 
 _DEFAULT_NEW_COMMAND_TIMEOUT_SECONDS: float = 900.0
 _CAPABILITY_ALIASES: dict[str, str] = {
@@ -597,12 +601,20 @@ def _validate_xcuitest_page_source_excluded_attributes(
     value: object, operation_id: str
 ) -> tuple[str, ...] | None:
     if value is None:
-        return None
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        return _DEFAULT_XCUITEST_PAGE_SOURCE_EXCLUDED_ATTRIBUTES
+    if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(
+        value, Sequence
+    ):
         raise InvalidRequestError("invalid_argument", operation_id, "not_sent")
     try:
         count = len(value)
-        if not 1 <= count <= 21:
+        if count == 0:
+            try:
+                value[0]
+            except IndexError:
+                return None
+            raise ValueError
+        if count > 21:
             raise ValueError
         result: list[str] = []
         seen: set[str] = set()
@@ -2952,7 +2964,9 @@ def _create_xcuitest_session(
     xcuitest_snapshot_max_depth: int | None = None,
     xcuitest_accessibility_deadline_seconds: float | None = None,
     xcuitest_animation_cool_off_timeout_seconds: float | None = None,
-    xcuitest_page_source_excluded_attributes: Sequence[str] | None = None,
+    xcuitest_page_source_excluded_attributes: Sequence[str] | None = (
+        _DEFAULT_XCUITEST_PAGE_SOURCE_EXCLUDED_ATTRIBUTES
+    ),
     new_command_timeout_seconds: float = 900.0,
     control: OperationControl | None = None,
 ) -> Session:
@@ -3151,7 +3165,9 @@ def create_xcuitest_session(
     xcuitest_snapshot_max_depth: int | None = None,
     xcuitest_accessibility_deadline_seconds: float | None = None,
     xcuitest_animation_cool_off_timeout_seconds: float | None = None,
-    xcuitest_page_source_excluded_attributes: Sequence[str] | None = None,
+    xcuitest_page_source_excluded_attributes: Sequence[str] | None = (
+        _DEFAULT_XCUITEST_PAGE_SOURCE_EXCLUDED_ATTRIBUTES
+    ),
     new_command_timeout_seconds: float = 900.0,
     control: OperationControl | None = None,
 ) -> Session:
