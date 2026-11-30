@@ -717,6 +717,66 @@ def test_ios_ensure_alive_reattaches_with_preserved_private_metadata(
         session.quit()
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "expected_setting"),
+    [
+        ({}, "visible,accessible"),
+        ({"xcuitest_page_source_excluded_attributes": None}, "visible,accessible"),
+        ({"xcuitest_page_source_excluded_attributes": ()}, None),
+        ({"xcuitest_page_source_excluded_attributes": []}, None),
+    ],
+    ids=(
+        "omitted_default_preserved_on_reattach",
+        "explicit_none_default_preserved_on_reattach",
+        "empty_tuple_opt_out_preserved_on_reattach",
+        "empty_list_opt_out_preserved_on_reattach",
+    ),
+)
+def test_ios_ensure_alive_reattaches_default_and_empty_excluded_attributes(
+    service: IosActionProtocolService,
+    monkeypatch: pytest.MonkeyPatch,
+    kwargs: dict[str, Any],
+    expected_setting: str | None,
+) -> None:
+    monkeypatch.setattr(
+        session_module,
+        "_prepare_xcuitest_derived_data",
+        lambda port, operation_id: f"/private/tmp/test-{port}",
+    )
+    dead = {
+        "value": {
+            "error": "invalid session id",
+            "message": "session is either terminated or not started",
+            "stacktrace": "",
+        }
+    }
+    with connected(service) as connection:
+        session = create_xcuitest_session(
+            connection,
+            "IOS-REATTACH-EXCLUDED",
+            **kwargs,
+        )
+        service.queue("action", ResponsePlan(status=404, payload=dead))
+        assert session.ensure_alive() is True
+
+        creates = service.of_kind("create")
+        assert len(creates) == 2
+        for create_request in creates:
+            body = create_request.body
+            assert body is not None
+            capabilities = cast(dict[str, Any], body["capabilities"])["alwaysMatch"]
+            if expected_setting is None:
+                assert (
+                    "appium:settings[pageSourceExcludedAttributes]" not in capabilities
+                )
+            else:
+                assert (
+                    capabilities["appium:settings[pageSourceExcludedAttributes]"]
+                    == expected_setting
+                )
+        session.quit()
+
+
 def test_ios_reattach_failure_redacts_sensitive_fields(
     service: IosActionProtocolService,
     monkeypatch: pytest.MonkeyPatch,

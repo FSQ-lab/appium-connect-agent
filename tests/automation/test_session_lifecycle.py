@@ -2219,6 +2219,7 @@ def test_xcuitest_capabilities_coordination_and_release(
             "appium:xcodeSigningId": "Apple Development",
             "appium:updatedWDABundleId": "com.example.wda",
             "appium:wdaLaunchTimeout": 60_000,
+            "appium:settings[pageSourceExcludedAttributes]": "visible,accessible",
         }
         assert session.session_info().platform == "ios"
         assert (
@@ -2741,7 +2742,26 @@ _WDA_XML_ATTRIBUTES = (
             "udid": "DEVICE",
             "xcuitest_animation_cool_off_timeout_seconds": -(10**1000),
         },
-        {"udid": "DEVICE", "xcuitest_page_source_excluded_attributes": []},
+        {
+            "udid": "DEVICE",
+            "xcuitest_page_source_excluded_attributes": cast(
+                Any, _AttributeSequence(("visible",), declared_length=0)
+            ),
+        },
+        {
+            "udid": "DEVICE",
+            "xcuitest_page_source_excluded_attributes": cast(
+                Any, _AttributeSequence((), declared_length=0, item_error_index=0)
+            ),
+        },
+        {
+            "udid": "DEVICE",
+            "xcuitest_page_source_excluded_attributes": cast(Any, bytearray()),
+        },
+        {
+            "udid": "DEVICE",
+            "xcuitest_page_source_excluded_attributes": cast(Any, memoryview(b"")),
+        },
         {
             "udid": "DEVICE",
             "xcuitest_page_source_excluded_attributes": cast(Any, "visible"),
@@ -2851,11 +2871,53 @@ def test_xcuitest_initial_policy_invalid_values_reject_before_usage_and_reservat
 
 
 @pytest.mark.parametrize(
-    ("policy_kwargs", "expected_extra"),
+    ("policy_kwargs", "expected_extra", "expected_absent"),
     [
         (
             {},
+            {
+                "appium:settings[pageSourceExcludedAttributes]": "visible,accessible",
+            },
+            (
+                "appium:waitForIdleTimeout",
+                "appium:settings[snapshotMaxDepth]",
+                "appium:settings[accessibilityDeadline]",
+                "appium:settings[animationCoolOffTimeout]",
+            ),
+        ),
+        (
+            {"xcuitest_page_source_excluded_attributes": None},
+            {
+                "appium:settings[pageSourceExcludedAttributes]": "visible,accessible",
+            },
+            (
+                "appium:waitForIdleTimeout",
+                "appium:settings[snapshotMaxDepth]",
+                "appium:settings[accessibilityDeadline]",
+                "appium:settings[animationCoolOffTimeout]",
+            ),
+        ),
+        (
+            {"xcuitest_page_source_excluded_attributes": ()},
             {},
+            (
+                "appium:waitForIdleTimeout",
+                "appium:settings[snapshotMaxDepth]",
+                "appium:settings[accessibilityDeadline]",
+                "appium:settings[animationCoolOffTimeout]",
+                "appium:settings[pageSourceExcludedAttributes]",
+            ),
+        ),
+        (
+            {"xcuitest_page_source_excluded_attributes": []},
+            {},
+            (
+                "appium:waitForIdleTimeout",
+                "appium:settings[snapshotMaxDepth]",
+                "appium:settings[accessibilityDeadline]",
+                "appium:settings[animationCoolOffTimeout]",
+                "appium:settings[pageSourceExcludedAttributes]",
+            ),
         ),
         (
             {
@@ -2872,6 +2934,7 @@ def test_xcuitest_initial_policy_invalid_values_reject_before_usage_and_reservat
                 "appium:settings[animationCoolOffTimeout]": 0.0,
                 "appium:settings[pageSourceExcludedAttributes]": "visible",
             },
+            (),
         ),
         (
             {
@@ -2889,8 +2952,9 @@ def test_xcuitest_initial_policy_invalid_values_reject_before_usage_and_reservat
                 "appium:settings[snapshotMaxDepth]": 25,
                 "appium:settings[accessibilityDeadline]": 10.0,
                 "appium:settings[animationCoolOffTimeout]": 3.5,
-                "appium:settings[pageSourceExcludedAttributes]": ("visible,accessible"),
+                "appium:settings[pageSourceExcludedAttributes]": "visible,accessible",
             },
+            (),
         ),
         (
             {
@@ -2909,9 +2973,18 @@ def test_xcuitest_initial_policy_invalid_values_reject_before_usage_and_reservat
                     _WDA_XML_ATTRIBUTES
                 ),
             },
+            (),
         ),
     ],
-    ids=("defaults_omitted", "zero_and_min", "typical_tuning", "maximums"),
+    ids=(
+        "defaults_omitted",
+        "explicit_none_uses_default",
+        "empty_tuple_opts_out",
+        "empty_list_opts_out",
+        "zero_and_min",
+        "typical_tuning",
+        "maximums",
+    ),
 )
 def test_xcuitest_initial_policies_serialize_without_extra_settings_requests(
     service: ProtocolService,
@@ -2919,6 +2992,7 @@ def test_xcuitest_initial_policies_serialize_without_extra_settings_requests(
     monkeypatch: pytest.MonkeyPatch,
     policy_kwargs: dict[str, Any],
     expected_extra: dict[str, Any],
+    expected_absent: tuple[str, ...],
 ) -> None:
     configure_private_tmp(tmp_path, monkeypatch)
     with connected(service) as connection:
@@ -2927,16 +3001,11 @@ def test_xcuitest_initial_policies_serialize_without_extra_settings_requests(
     requests = service.lifecycle_requests()
     assert [req.method for req in requests] == ["POST", "DELETE"]
     caps = appium_caps(requests[0])
-    if not expected_extra:
-        assert "appium:waitForIdleTimeout" not in caps
-        assert "appium:settings[snapshotMaxDepth]" not in caps
-        assert "appium:settings[accessibilityDeadline]" not in caps
-        assert "appium:settings[animationCoolOffTimeout]" not in caps
-        assert "appium:settings[pageSourceExcludedAttributes]" not in caps
-    else:
-        for key, expected in expected_extra.items():
-            assert caps[key] == expected
-            assert type(caps[key]) is type(expected)
+    for key in expected_absent:
+        assert key not in caps
+    for key, expected in expected_extra.items():
+        assert caps[key] == expected
+        assert type(caps[key]) is type(expected)
 
 
 @pytest.mark.parametrize("attribute", _WDA_XML_ATTRIBUTES)
