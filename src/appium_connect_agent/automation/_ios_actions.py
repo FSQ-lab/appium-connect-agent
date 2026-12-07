@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Literal, TypeAlias, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 from appium.webdriver.webdriver import WebDriver
 from selenium.common.exceptions import InvalidElementStateException, WebDriverException
 from selenium.webdriver.remote.webelement import WebElement
 
 from ._element import Element
+from ._element_coordinates import (
+    _ensure_points_visible,
+    _read_pointer_rect,
+    _read_relative_point,
+    _relative_point,
+)
 from ._element_target import (
     _combined_predicate_query,
     _predicate_string_literal,
@@ -30,8 +35,6 @@ _Direction: TypeAlias = Literal["up", "down", "left", "right"]
 _IOS_SCROLL_BY = frozenset(
     {"id", "accessibility id", "name", "class name", "-ios predicate string"}
 )
-_JAVA_INT_MIN = -(2**31)
-_JAVA_INT_MAX = 2**31 - 1
 
 _HIDE_KEYBOARD_KEYS = (
     "done",
@@ -100,6 +103,21 @@ def _ios_query_app_state(
     return result
 
 
+def _read_ios_anchor(
+    target: WebElement, gateway: _SessionOperationGateway, condition_deadline: float
+) -> tuple[int, int, int, int]:
+    rect = _read_pointer_rect(target, gateway, condition_deadline)
+    kind: object = gateway.wait_request(lambda: target.tag_name, condition_deadline)
+    if (
+        not isinstance(kind, str)
+        or not kind.startswith("XCUIElementType")
+        or not kind.removeprefix("XCUIElementType").isalpha()
+        or kind in ("XCUIElementTypeApplication", "XCUIElementTypeAny")
+    ):
+        raise gateway.failure(CommandError, "command_failed", "response_received")
+    return rect
+
+
 def _perform_ios_element_click(
     driver: WebDriver,
     element: Element,
@@ -107,22 +125,40 @@ def _perform_ios_element_click(
     *,
     script: Literal["click", "doubleTap", "touchAndHold"],
     condition_deadline: float,
+    ratios: tuple[_Number, _Number] | None,
     duration_seconds: float | None = None,
 ) -> None:
-    target = _wait_for_ready_element(driver, element, gateway, condition_deadline)
-    if duration_seconds is not None:
-        _budget_gate(gateway, duration_seconds)
-    if script == "click":
+    anchored: tuple[tuple[int, int], int, int] | None = None
+
+    def prepare(target: WebElement) -> None:
+        nonlocal anchored
+        assert ratios is not None
+        rect = _read_ios_anchor(target, gateway, condition_deadline)
+        anchored = _relative_point(rect, ratios, gateway), rect[0], rect[1]
+
+    target = _wait_for_ready_element(
+        driver,
+        element,
+        gateway,
+        condition_deadline,
+        prepare=None if ratios is None else prepare,
+    )
+    if script == "click" and anchored is None:
         click: Callable[[], object] = target.click
         gateway.mutation_action(lambda: _none(click()))
-    else:
-        payload: dict[str, object] = {"elementId": target.id}
-        if duration_seconds is not None:
-            payload["duration"] = duration_seconds
-        gateway.mutation_action(
-            lambda: _none(driver.execute_script(f"mobile: {script}", payload))
-        )
-    gateway.complete("action_completed")
+        gateway.complete("action_completed")
+        return
+    payload: dict[str, object] = {"elementId": target.id}
+    if anchored is not None:
+        point, left, top = anchored
+        gateway.complete("target_geometry_read")
+        _ensure_points_visible(driver, "ios", (point,), gateway, condition_deadline)
+        payload.update(x=point[0] - left, y=point[1] - top)
+    if duration_seconds is not None:
+        _budget_gate(gateway, duration_seconds)
+        payload["duration"] = duration_seconds
+    method = "tap" if script == "click" else script
+    _ios_execute_none(driver, gateway, f"mobile: {method}", payload)
 
 
 def _perform_ios_element_keys(
@@ -283,60 +319,32 @@ def _perform_ios_container_scroll(
     _postcheck_ios_scroll_target(container_element, target, gateway)
 
 
-def _rect(
-    element: WebElement,
-    gateway: _SessionOperationGateway,
-    condition_deadline: float,
-) -> tuple[int, int, int, int]:
-    value = gateway.wait_request(lambda: element.rect, condition_deadline)
-    if not isinstance(value, Mapping):
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    parts = tuple(value.get(name) for name in ("x", "y", "width", "height"))
-    if not all(type(part) is int for part in parts):
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    x, y, width, height = cast(tuple[int, int, int, int], parts)
-    if width <= 0 or height <= 0:
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    return x, y, width, height
-
-
-def _interior_coordinate(origin: int, size: int, ratio: _Number) -> int:
-    if ratio == 0:
-        return origin
-    if ratio == 1:
-        return origin + size - 1
-    return origin + math.floor(ratio * (size - 1))
-
-
 def _perform_ios_drag(
     driver: WebDriver,
     source: Element,
     destination: Element,
     gateway: _SessionOperationGateway,
     *,
-    x_ratio: _Number,
-    y_ratio: _Number,
+    source_ratios: tuple[_Number, _Number],
+    destination_ratios: tuple[_Number, _Number],
     duration_seconds: float,
     condition_deadline: float,
 ) -> None:
-    def prepare(resolved: tuple[WebElement, ...]) -> tuple[int, int, int, int]:
-        source_x, source_y, source_width, source_height = _rect(
-            resolved[0], gateway, condition_deadline
+    def prepare(
+        resolved: tuple[WebElement, ...],
+    ) -> tuple[str, tuple[int, int], tuple[int, int], int, int]:
+        rect = _read_ios_anchor(resolved[0], gateway, condition_deadline)
+        return (
+            resolved[0].id,
+            _relative_point(rect, source_ratios, gateway),
+            _read_relative_point(
+                resolved[1], destination_ratios, gateway, condition_deadline
+            ),
+            rect[0],
+            rect[1],
         )
-        dest_x, dest_y, dest_width, dest_height = _rect(
-            resolved[1], gateway, condition_deadline
-        )
-        coordinates = (
-            source_x + source_width // 2,
-            source_y + source_height // 2,
-            _interior_coordinate(dest_x, dest_width, x_ratio),
-            _interior_coordinate(dest_y, dest_height, y_ratio),
-        )
-        if not all(_JAVA_INT_MIN <= value <= _JAVA_INT_MAX for value in coordinates):
-            raise gateway.failure(CommandError, "command_failed", "response_received")
-        return coordinates
 
-    start_x, start_y, end_x, end_y = _wait_for_displayed_elements(
+    anchor_id, start, end, left, top = _wait_for_displayed_elements(
         driver,
         ((source, "source"), (destination, "destination")),
         gateway,
@@ -345,17 +353,19 @@ def _perform_ios_drag(
     )
     gateway.complete("source_geometry_read")
     gateway.complete("destination_geometry_read")
+    _ensure_points_visible(driver, "ios", (start, end), gateway, condition_deadline)
     _budget_gate(gateway, duration_seconds)
     _ios_execute_none(
         driver,
         gateway,
         "mobile: dragFromToForDuration",
         {
+            "elementId": anchor_id,
             "duration": duration_seconds,
-            "fromX": start_x,
-            "fromY": start_y,
-            "toX": end_x,
-            "toY": end_y,
+            "fromX": start[0] - left,
+            "fromY": start[1] - top,
+            "toX": end[0] - left,
+            "toY": end[1] - top,
         },
     )
 

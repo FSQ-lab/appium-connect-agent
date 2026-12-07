@@ -9,6 +9,7 @@ from appium.webdriver.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 
 from ._element import Element
+from ._element_coordinates import _ensure_points_visible, _read_relative_point
 from ._element_target import _wait_for_ready_element, _with_raw_id_guard
 from ._models import InvalidRequestError, OperationTimeoutError
 
@@ -36,8 +37,13 @@ class _AndroidElementActions:
         *,
         kind: _ActionKind,
         duration_ms: int | None,
+        point: tuple[int, int] | None = None,
     ) -> None:
-        payload: dict[str, str | int] = {"elementId": target.id}
+        payload: dict[str, str | int] = (
+            {"elementId": target.id}
+            if point is None
+            else {"x": point[0], "y": point[1]}
+        )
         if kind == "long":
             if duration_ms is None:
                 raise RuntimeError("long click requires a normalized duration")
@@ -63,10 +69,29 @@ def _perform_action(
     *,
     kind: _ActionKind,
     duration_ms: int | None,
+    ratios: tuple[int | float, int | float] | None,
     condition_deadline: float,
 ) -> None:
     def guarded_action() -> None:
-        target = _wait_for_ready_element(driver, element, gateway, condition_deadline)
+        point: tuple[int, int] | None = None
+
+        def prepare(target: WebElement) -> None:
+            nonlocal point
+            assert ratios is not None
+            point = _read_relative_point(target, ratios, gateway, condition_deadline)
+
+        target = _wait_for_ready_element(
+            driver,
+            element,
+            gateway,
+            condition_deadline,
+            prepare=None if ratios is None else prepare,
+        )
+        if point is not None:
+            gateway.complete("target_geometry_read")
+            _ensure_points_visible(
+                driver, "android", (point,), gateway, condition_deadline
+            )
         gateway.checkpoint()
         operation_deadline = gateway.operation_deadline
         if (
@@ -87,6 +112,7 @@ def _perform_action(
                 target,
                 kind=kind,
                 duration_ms=duration_ms,
+                point=point,
             )
         )
         gateway.complete("action_completed")

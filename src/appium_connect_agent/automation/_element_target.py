@@ -245,6 +245,7 @@ def _wait_for_displayed_elements(
     condition_deadline: float,
     *,
     prepare: Callable[[tuple[WebElement, ...]], _Prepared],
+    require_enabled: bool = False,
 ) -> _Prepared:
     def resolver_for(element: Element) -> Callable[[], WebElement | None]:
         def resolve() -> WebElement | None:
@@ -262,7 +263,7 @@ def _wait_for_displayed_elements(
         resolvers,
         gateway,
         condition_deadline,
-        require_enabled=False,
+        require_enabled=require_enabled,
         prepare=prepare,
     )
 

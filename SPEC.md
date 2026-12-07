@@ -490,6 +490,18 @@ Detailed Interface, exact catalog metadata, schema evidence, reuse decision, pri
 - iOS 结构观测通过 `mobile: deviceScreenInfo` 提取逻辑点 `Viewport`，与 Mac2 参数化共享 `defusedxml` XCUI 解析器（支持解包 `<AppiumAUT>` 根至 `<XCUIElementType*>`，结合可选 XML `visible` 属性与几何视口计算可见性；`visible` 缺失时仍按逻辑点 `x/y/width/height` 与 `Viewport` 推导 `visibility`/`viewport_relation`，`accessible` 缺失不影响解析且 TreeNode schema 本就不公开该字段；按 `value → label → placeholderValue → ""` 合成 `text`，`SourceMetadata.snapshot_max_depth` 忠实反映当前 Session 配置的 `xcuitest_snapshot_max_depth`（未配置为 `None`），支持 16 项 iOS WDA 属性检查，其中 `uid` 精确读取 WDA `UID`），同时保证 Android 与 Mac2 三类观测结果的 `to_json()` 100% 逐字节零变化。
 - iOS 交互动作（`AUTO-IOS-01B`）在绑定 `Element` 上复用 W3C `click`/`send_keys`/`clear`、`send_macos_keys`（`mobile: keys`），并映射触屏 `double_click`（`mobile: doubleTap`）、`long_click`（`mobile: touchAndHold`）、`macos_swipe`（`mobile: swipe`）、`ios_scroll`（`mobile: scroll` 方向+距离返回 `None`，保持 Android `scroll_gesture -> bool` 类型诚实）、受限容器子元素 `scroll`（`mobile: scroll` `name`/`predicateString` + 唯一 `displayed` 后验）与 `drag_and_drop`（`mobile: dragFromToForDuration`，`duration_ms` 范围 `500..60,000`）；在绑定 `Device` 上复用 `take_screenshot`、`swipe_between`（W3C 单指 `touch` actions）、`accept_alert`/`dismiss_alert`，映射 `tap_at`（`mobile: tap`）、新增无时长参数的 `press_button("home"|"volumeUp"|"volumeDown"|"action"|"camera")`（`mobile: pressButton`）、系统级 `send_keys`、`hide_keyboard`（固定候选键 `done,Done,return,Return,go,Go,search,Search,send,Send,next,Next,hide,Hide keyboard`；WDA 确定性 `InvalidElementState` / `Did not know how to dismiss the keyboard` 响应返回 `False`，其他失败语义不变）、`get_clipboard_text`/`set_clipboard_text`、`launch_app`/`activate_app`/`terminate_app`/`query_app_state`（`0..4`）与 `install_app`（`.app`/`.ipa`）/ `remove_app`；全部动作级 `app_path`、`arguments`、包标识、剪贴板、按键与坐标均严禁回显，跨平台不适用方法一律零请求返回 `unsupported_operation/not_sent`。
 
+
+## Automation Element-Relative Pointer Anchors（AUTO-ELEMENT-RELATIVE-ANCHOR）
+
+本节定义 Issue #93、FSQ-lab/FSQ#159 Phase 2 的契约增量；未列出的既有 Automation 契约不变。契约确认不替代实现验证、独立审查或真实设备授权。
+
+- Android、iOS 与 macOS 的绑定 `Element` 指针动作统一增加可选、成对的归一化元素内落点 `x_ratio: float | None = None`、`y_ratio: float | None = None`：三平台 `click`、`double_click`、`long_click`，以及 macOS `right_click`、`hover`、`scroll_by`。`drag_and_drop` 在既有默认 `0.5` 的 destination ratio 之外增加默认 `0.5` 的 `source_x_ratio`、`source_y_ratio`。不新增 `Device.*_at` 绝对坐标 Interface，不公开原始 W3C actions。
+- 所有相对落点必须通过 Automation 唯一内部几何 helper 按 `target_x = max(left, min(right - 1, round(left + width * x_ratio)))`、`target_y = max(top, min(bottom - 1, round(top + height * y_ratio)))` 计算，拖放的 source/destination 使用同一公式。ratio 必须成对为 `None`，或成对为排除 `bool` 的有限实际 `int | float` 且位于 `[0.0, 1.0]`；非法、半指定、损坏/缺失/非有限矩形及非正面积均 fail-closed，绝不发送 final 动作。
+- 公式必须覆盖 1px 控件及 `0.0`/`1.0` 端点并钳制到元素半开内部区域。Android/iOS 的计算结果还必须位于权威 display/screen pointer-space；屏外直接失败，不静默钳制到屏边。macOS 使用既有获证显示拓扑判断点是否可见，不硬编码全局坐标 `x >= 0`。
+- ratio 成对均为 `None` 时完全沿用现有元素中心/element-id 路径、载荷与请求数量。提供 ratio 时，Android 分别使用 `mobile: clickGesture` / `doubleClickGesture` / `longClickGesture`，iOS 分别使用 `mobile: tap` / `doubleTap` / `touchAndHold`；macOS 使用对应既有 `macos: click` / `doubleClick` / `press` / `rightClick` / `hover` / `scroll`，拖放使用 `macos: clickAndDrag`，并保留 `keyModifierFlags`。详细签名、错误优先级、几何与验证不变量见 [Automation 模块 SPEC](modules/automation/SPEC.md) 对应条款。
+- iOS 只在屏幕坐标校验通过且能证明 WDA 的坐标锚点时派发。将已验证的全局点转换为该锚点的偏移，不把屏幕坐标直接发送到应用相对路由；无可靠映射时不派发。
+- 本增量复用 CPython 3.11 标准库和既有 Appium/Selenium 依赖，零新增或升级依赖；不操作真实设备，不改变 Integrations Interface、模块依赖方向或平台资格。实现完成前须通过三平台聚焦协议测试、Ruff、strict mypy、Automation 模块测试及独立只读审查；受控测试通过不表示真实设备链路已验收。
+
 ## Integrations Three-Platform 22-Tool iOS XCUITest Cutover Delta（INT-IOS-01）
 
 本节定义 Issue #42 经用户 SPEC Gate 确认的 `INT-IOS-01` 契约增量；依据为[已确认 INT-IOS-01 详细设计](docs/superpowers/specs/2026-11-16-integrations-ios-xcuitest-tools-design.md)。

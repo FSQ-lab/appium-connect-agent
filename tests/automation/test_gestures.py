@@ -1273,12 +1273,12 @@ def test_official_scroll_rejects_unresolved_ids_and_element_factory_rejects_clas
 @pytest.mark.parametrize(
     ("x_ratio", "y_ratio", "expected_x", "expected_y"),
     [
-        (0, 0, -10, -20),
-        (0.5, 0.5, -6, -15),
-        (1, 1, -2, -10),
+        (0, 0, 10, 20),
+        (0.5, 0.5, 14, 26),
+        (1, 1, 18, 30),
     ],
 )
-def test_drag_uses_floor_inside_destination_and_exact_minimal_payload(
+def test_drag_uses_rounded_internal_points_and_exact_payload(
     service: ActionProtocolService,
     x_ratio: int | float,
     y_ratio: int | float,
@@ -1287,14 +1287,14 @@ def test_drag_uses_floor_inside_destination_and_exact_minimal_payload(
 ) -> None:
     configure_drag(service)
     service.states[("destination", "rect")] = {
-        "x": -10,
-        "y": -20,
+        "x": 10,
+        "y": 20,
         "width": 9,
         "height": 11,
         "ignored": "extra upstream field",
     }
     with connected(service) as connection:
-        session = session_for(service, connection, f"drag-floor-{x_ratio}-{y_ratio}")
+        session = session_for(service, connection, f"drag-anchor-{x_ratio}-{y_ratio}")
         source, destination = drag_elements(session)
         result = cast(Callable[..., object], source.drag_and_drop)(
             destination,
@@ -1308,6 +1308,8 @@ def test_drag_uses_floor_inside_destination_and_exact_minimal_payload(
             "find",
             "displayed",
             "rect",
+            "rect",
+            "deviceInfo",
             "drag",
         ]
         request = service.of_kind("drag")[0]
@@ -1315,14 +1317,13 @@ def test_drag_uses_floor_inside_destination_and_exact_minimal_payload(
             "script": "mobile: dragGesture",
             "args": [
                 {
-                    "elementId": "source",
+                    "startX": 25,
+                    "startY": 40,
                     "endX": expected_x,
                     "endY": expected_y,
                 }
             ],
         }
-        payload = cast(list[dict[str, object]], request.body["args"])[0]
-        assert set(payload) == {"elementId", "endX", "endY"}
         assert service.of_kind("enabled") == []
         assert service.of_kind("attribute") == []
         assert len(service.of_kind("drag")) == 1
@@ -1432,11 +1433,11 @@ def test_invalid_destination_rect_fails_before_drag(
     rect: object,
 ) -> None:
     configure_drag(service)
-    service.queue("rect", ResponsePlan(payload={"value": rect}))
+    service.states[("destination", "rect")] = rect
     with connected(service) as connection:
         session = session_for(service, connection, f"drag-rect-{rect!r}")
         source, destination = drag_elements(session)
-        with pytest.raises(CommandError) as caught:
+        with pytest.raises(InvalidRequestError) as caught:
             source.drag_and_drop(
                 destination,
                 destination_x_ratio=0.5,
@@ -1444,9 +1445,9 @@ def test_invalid_destination_rect_fails_before_drag(
             )
         assert_clean_error(
             caught.value,
-            CommandError,
-            "command_failed",
-            "response_received",
+            InvalidRequestError,
+            "invalid_argument",
+            "not_sent",
         )
         assert service.of_kind("drag") == []
         assert session.session_info().state == "active"
@@ -1457,10 +1458,10 @@ def test_invalid_destination_rect_fails_before_drag(
     ("rect", "ratio", "allowed", "expected"),
     [
         (
-            {"x": 2_147_483_647, "y": -2_147_483_648, "width": 1, "height": 1},
+            {"x": 2_147_483_646, "y": 0, "width": 1, "height": 1},
             1.0,
             True,
-            (2_147_483_647, -2_147_483_648),
+            (2_147_483_646, 0),
         ),
         (
             {"x": 2_147_483_647, "y": 0, "width": 2, "height": 1},
@@ -1476,7 +1477,7 @@ def test_invalid_destination_rect_fails_before_drag(
         ),
     ],
 )
-def test_drag_computed_coordinates_enforce_java_int_range(
+def test_drag_computed_coordinates_enforce_display_int_boundary(
     service: ActionProtocolService,
     rect: dict[str, int],
     ratio: float,
@@ -1485,6 +1486,10 @@ def test_drag_computed_coordinates_enforce_java_int_range(
 ) -> None:
     configure_drag(service)
     service.states[("destination", "rect")] = rect
+    service.queue(
+        "deviceInfo",
+        ResponsePlan(payload={"value": {"realDisplaySize": "2147483647x2147483647"}}),
+    )
     with connected(service) as connection:
         session = session_for(service, connection, f"drag-java-{allowed}-{rect['x']}")
         source, destination = drag_elements(session)
@@ -1499,7 +1504,7 @@ def test_drag_computed_coordinates_enforce_java_int_range(
             args = cast(list[dict[str, object]], request.body["args"])[0]
             assert (args["endX"], args["endY"]) == expected
         else:
-            with pytest.raises(CommandError) as caught:
+            with pytest.raises(InvalidRequestError) as caught:
                 source.drag_and_drop(
                     destination,
                     destination_x_ratio=ratio,
@@ -1507,9 +1512,10 @@ def test_drag_computed_coordinates_enforce_java_int_range(
                 )
             assert_clean_error(
                 caught.value,
-                CommandError,
-                "command_failed",
-                "response_received",
+                InvalidRequestError,
+                "invalid_argument",
+                "not_sent",
+                steps=_DRAG_STEPS,
             )
             assert service.of_kind("drag") == []
         session.quit()

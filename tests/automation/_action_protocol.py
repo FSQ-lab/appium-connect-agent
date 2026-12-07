@@ -175,6 +175,8 @@ class ActionProtocolService:
                 "mobile: scrollGesture": "scroll_gesture",
                 "mobile: scroll": "scroll",
                 "mobile: dragGesture": "drag",
+                "mobile: deviceInfo": "deviceInfo",
+                "mobile: deviceScreenInfo": "deviceScreenInfo",
             }.get(script, "action")
         if request.method == "POST" and path.endswith("/elements"):
             return "find"
@@ -188,6 +190,8 @@ class ActionProtocolService:
             return "enabled"
         if path.endswith("/rect"):
             return "rect"
+        if path.endswith("/name"):
+            return "name"
         if "/attribute/" in path or path.endswith("/text"):
             return "attribute"
         return "unknown"
@@ -227,6 +231,10 @@ class ActionProtocolService:
             return {"value": None}
         if kind == "scroll_gesture":
             return {"value": True}
+        if kind == "deviceInfo":
+            return {"value": {"realDisplaySize": "1080x1920"}}
+        if kind == "deviceScreenInfo":
+            return {"value": {"screenSize": {"width": 390, "height": 844}}}
         if kind == "settings:get":
             return {"value": dict(self.settings)}
         if kind == "find":
@@ -242,6 +250,10 @@ class ActionProtocolService:
         element_id = unquote(request.path.split("/element/", 1)[1].split("/", 1)[0])
         if kind in {"displayed", "enabled"}:
             return {"value": self.states.get((element_id, kind), True)}
+        if kind == "name":
+            return {
+                "value": self.states.get((element_id, kind), "XCUIElementTypeButton")
+            }
         if kind == "rect":
             return {
                 "value": self.states.get(
