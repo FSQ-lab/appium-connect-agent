@@ -251,6 +251,7 @@ def test_element_text_keys_scroll_swipe_and_drag_exact_payloads(
             "displayed",
             "rect",
             "rect",
+            "listDisplays",
             "clickAndDrag",
         ]
         assert _args(_script_request(service, "keys")) == {
@@ -834,11 +835,11 @@ def test_mac_drag_rejects_out_of_range_geometry_before_action(
     }
     with connected(service) as connection:
         session = mac_session_for(service, connection)
-        with pytest.raises(CommandError) as caught:
+        with pytest.raises(InvalidRequestError) as caught:
             session.element("name", "source").drag_and_drop(
                 session.element("name", "destination")
             )
-        assert_error(caught.value, CommandError, "command_failed", "response_received")
+        assert_error(caught.value, InvalidRequestError, "invalid_argument", "not_sent")
         assert service.of_kind("clickAndDrag") == []
         session.quit()
 

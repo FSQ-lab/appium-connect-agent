@@ -342,14 +342,15 @@ def test_drag_payload_and_ios_duration_floor(
             destination_y_ratio=0.0,
             duration_ms=500,
         )
-        assert script_and_payload(script_requests(service)[0]) == (
+        assert script_and_payload(script_requests(service)[-1]) == (
             "mobile: dragFromToForDuration",
             {
+                "elementId": "source",
                 "duration": 0.5,
-                "fromX": 25,
-                "fromY": 40,
-                "toX": 39,
-                "toY": 20,
+                "fromX": 15,
+                "fromY": 20,
+                "toX": 29,
+                "toY": 0,
             },
         )
         before = len(service.snapshot())
@@ -386,7 +387,12 @@ def test_duration_equal_to_remaining_budget_is_not_sent(
         assert_error(
             caught.value, OperationTimeoutError, "operation_timeout", "not_sent"
         )
-        assert len(script_requests(service)) == before_scripts
+        new_scripts = script_requests(service)[before_scripts:]
+        assert [request.body for request in new_scripts] == (
+            [{"script": "mobile: deviceScreenInfo", "args": []}]
+            if action == "drag_and_drop"
+            else []
+        )
         session.quit()
 
 
@@ -631,7 +637,7 @@ def test_ios_display_size_rejects_invalid_screen_info_without_leaking_response(
 ) -> None:
     canary = "private-screen-canary"
     service.queue(
-        "action",
+        "deviceScreenInfo",
         ResponsePlan(payload={"value": {"screenSize": screen_size, "secret": canary}}),
     )
     with connected(service) as connection:
@@ -680,7 +686,7 @@ def test_ios_ensure_alive_reattaches_with_preserved_private_metadata(
             xcuitest_animation_cool_off_timeout_seconds=3.5,
             xcuitest_page_source_excluded_attributes=("visible", "accessible"),
         )
-        service.queue("action", ResponsePlan(status=404, payload=dead))
+        service.queue("deviceScreenInfo", ResponsePlan(status=404, payload=dead))
         assert session.ensure_alive() is True
 
         creates = service.of_kind("create")
@@ -756,7 +762,7 @@ def test_ios_ensure_alive_reattaches_default_and_empty_excluded_attributes(
             "IOS-REATTACH-EXCLUDED",
             **kwargs,
         )
-        service.queue("action", ResponsePlan(status=404, payload=dead))
+        service.queue("deviceScreenInfo", ResponsePlan(status=404, payload=dead))
         assert session.ensure_alive() is True
 
         creates = service.of_kind("create")
@@ -808,7 +814,7 @@ def test_ios_reattach_failure_redacts_sensitive_fields(
             xcode_signing_id=canaries[2],
             updated_wda_bundle_id=canaries[3],
         )
-        service.queue("action", ResponsePlan(status=404, payload=dead))
+        service.queue("deviceScreenInfo", ResponsePlan(status=404, payload=dead))
         service.queue(
             "create",
             ResponsePlan(status=500, payload=w3c_error(canaries[4])),
@@ -1109,11 +1115,30 @@ def test_ios_remote_errors_redact_all_sensitive_action_inputs(
         element = session.element("id", "target")
         if case == "drag_coordinates":
             service.states[("source", "rect")] = {
+                "x": 0,
+                "y": 0,
+                "width": 10,
+                "height": 10,
+            }
+            service.states[("destination", "rect")] = {
                 "x": 2_147_483_637,
                 "y": 2_147_483_637,
                 "width": 10,
                 "height": 10,
             }
+            service.queue(
+                "deviceScreenInfo",
+                ResponsePlan(
+                    payload={
+                        "value": {
+                            "screenSize": {
+                                "width": 2_147_483_647,
+                                "height": 2_147_483_647,
+                            }
+                        }
+                    }
+                ),
+            )
 
         def invoke() -> None:
             if case == "install_path":
@@ -1277,7 +1302,8 @@ def test_ios_drag_duration_and_rect_boundaries(
         drag_payloads = [
             cast(dict[str, object], script_and_payload(request)[1])
             for request in script_requests(service)
-            if script_and_payload(request)[0] == "mobile: dragFromToForDuration"
+            if request.body is not None
+            and request.body["script"] == "mobile: dragFromToForDuration"
         ]
         assert [payload["duration"] for payload in drag_payloads] == [0.5, 60.0]
         for invalid_rect in (
@@ -1289,13 +1315,13 @@ def test_ios_drag_duration_and_rect_boundaries(
         ):
             service.states[("source", "rect")] = invalid_rect
             script_count = len(script_requests(service))
-            with pytest.raises(CommandError) as caught_command:
+            with pytest.raises(InvalidRequestError) as caught_command:
                 source.drag_and_drop(destination)
             assert_error(
                 caught_command.value,
-                CommandError,
-                "command_failed",
-                "response_received",
+                InvalidRequestError,
+                "invalid_argument",
+                "not_sent",
             )
             assert len(script_requests(service)) == script_count
         session.quit()
@@ -1410,7 +1436,10 @@ def test_ios_duration_budget_strict_millisecond_boundaries(
                 "operation_timeout",
                 "not_sent",
             )
-            after_final = len(script_requests(service)) + len(
+            after_final = sum(
+                request.body != {"script": "mobile: deviceScreenInfo", "args": []}
+                for request in script_requests(service)
+            ) + len(
                 [
                     request
                     for request in service.snapshot()

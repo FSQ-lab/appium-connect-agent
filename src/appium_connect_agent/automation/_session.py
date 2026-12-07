@@ -43,6 +43,7 @@ from ._actions import _perform_action, _validate_duration
 from ._device import Device, _create_device
 from ._editor_action import _perform_editor_action, _validate_editor_action
 from ._element import Element, _make_element, _PreparedOperation
+from ._element_coordinates import _validate_optional_ratios, _validate_ratio
 from ._element_target import (
     _PreActionStale,
     _validate_owner,
@@ -58,7 +59,6 @@ from ._gestures import (
     _validate_gesture_inset,
     _validate_max_swipes,
     _validate_percent,
-    _validate_ratio,
     _validate_scroll_mapping,
 )
 from ._ios_actions import (
@@ -1680,11 +1680,14 @@ class Session:
         element: Element,
         operation: _PreparedOperation,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
         wait_timeout = _validate_wait_timeout(wait_timeout_seconds, operation_id)
         _validate_raw_chains((valid_element,), operation_id)
@@ -1701,6 +1704,7 @@ class Session:
                     gateway,
                     kind="single",
                     duration_ms=None,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "android"
@@ -1709,6 +1713,7 @@ class Session:
                     valid_element,
                     gateway,
                     script="click",
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "ios"
@@ -1718,6 +1723,7 @@ class Session:
                     gateway,
                     script="click",
                     modifier_flags=modifier_flags,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
             ),
@@ -1728,11 +1734,14 @@ class Session:
         element: Element,
         operation: _PreparedOperation,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
         wait_timeout = _validate_wait_timeout(wait_timeout_seconds, operation_id)
         _validate_raw_chains((valid_element,), operation_id)
@@ -1749,6 +1758,7 @@ class Session:
                     gateway,
                     kind="double",
                     duration_ms=None,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "android"
@@ -1757,6 +1767,7 @@ class Session:
                     valid_element,
                     gateway,
                     script="doubleTap",
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "ios"
@@ -1766,6 +1777,7 @@ class Session:
                     gateway,
                     script="doubleClick",
                     modifier_flags=modifier_flags,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
             ),
@@ -1776,11 +1788,14 @@ class Session:
         element: Element,
         operation: _PreparedOperation,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
         wait_timeout = _validate_wait_timeout(wait_timeout_seconds, operation_id)
         _validate_raw_chains((valid_element,), operation_id)
@@ -1797,6 +1812,7 @@ class Session:
                 gateway,
                 script="rightClick",
                 modifier_flags=modifier_flags,
+                ratios=ratios,
                 condition_deadline=started + wait_timeout,
             ),
         )
@@ -1806,11 +1822,14 @@ class Session:
         element: Element,
         operation: _PreparedOperation,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
         wait_timeout = _validate_wait_timeout(wait_timeout_seconds, operation_id)
         _validate_raw_chains((valid_element,), operation_id)
@@ -1827,6 +1846,7 @@ class Session:
                 gateway,
                 script="hover",
                 modifier_flags=modifier_flags,
+                ratios=ratios,
                 condition_deadline=started + wait_timeout,
             ),
         )
@@ -1837,11 +1857,14 @@ class Session:
         operation: _PreparedOperation,
         *,
         duration_ms: int = 500,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         duration = _validate_duration(duration_ms, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
         wait_timeout = _validate_wait_timeout(wait_timeout_seconds, operation_id)
@@ -1859,6 +1882,7 @@ class Session:
                     gateway,
                     kind="long",
                     duration_ms=duration,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "android"
@@ -1868,6 +1892,7 @@ class Session:
                     gateway,
                     script="touchAndHold",
                     duration_seconds=duration / 1000.0,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "ios"
@@ -1878,6 +1903,7 @@ class Session:
                     script="press",
                     modifier_flags=modifier_flags,
                     duration_seconds=duration / 1000.0,
+                    ratios=ratios,
                     condition_deadline=started + wait_timeout,
                 )
             ),
@@ -1982,11 +2008,14 @@ class Session:
         *,
         delta_x: float,
         delta_y: float,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
     ) -> None:
         operation_id, control, started, deadline = operation
         valid_element = _validate_owner(element, self, operation_id)
+        ratios = _validate_optional_ratios(x_ratio, y_ratio, operation_id)
         valid_delta_x = _validate_number(delta_x, operation_id)
         valid_delta_y = _validate_number(delta_y, operation_id)
         modifier_flags = _validate_modifier_flags(key_modifier_flags, operation_id)
@@ -2006,6 +2035,7 @@ class Session:
                 delta_x=valid_delta_x,
                 delta_y=valid_delta_y,
                 modifier_flags=modifier_flags,
+                ratios=ratios,
                 condition_deadline=started + wait_timeout,
             ),
         )
@@ -2249,6 +2279,8 @@ class Session:
         destination: Element,
         operation: _PreparedOperation,
         *,
+        source_x_ratio: float = 0.5,
+        source_y_ratio: float = 0.5,
         destination_x_ratio: float = 0.5,
         destination_y_ratio: float = 0.5,
         duration_ms: int | None = None,
@@ -2258,8 +2290,14 @@ class Session:
         operation_id, control, started, deadline = operation
         valid_source = _validate_owner(source, self, operation_id)
         valid_destination = _validate_owner(destination, self, operation_id)
-        x_ratio = _validate_ratio(destination_x_ratio, operation_id)
-        y_ratio = _validate_ratio(destination_y_ratio, operation_id)
+        source_ratios = (
+            _validate_ratio(source_x_ratio, operation_id),
+            _validate_ratio(source_y_ratio, operation_id),
+        )
+        destination_ratios = (
+            _validate_ratio(destination_x_ratio, operation_id),
+            _validate_ratio(destination_y_ratio, operation_id),
+        )
         valid_duration = (
             None
             if duration_ms is None
@@ -2291,8 +2329,8 @@ class Session:
                     valid_source,
                     valid_destination,
                     gateway,
-                    x_ratio=x_ratio,
-                    y_ratio=y_ratio,
+                    source_ratios=source_ratios,
+                    destination_ratios=destination_ratios,
                     condition_deadline=started + wait_timeout,
                 )
                 if self._platform == "android"
@@ -2301,8 +2339,8 @@ class Session:
                     valid_source,
                     valid_destination,
                     gateway,
-                    x_ratio=x_ratio,
-                    y_ratio=y_ratio,
+                    source_ratios=source_ratios,
+                    destination_ratios=destination_ratios,
                     duration_seconds=duration_seconds,
                     condition_deadline=started + wait_timeout,
                 )
@@ -2312,8 +2350,8 @@ class Session:
                     valid_source,
                     valid_destination,
                     gateway,
-                    x_ratio=x_ratio,
-                    y_ratio=y_ratio,
+                    source_ratios=source_ratios,
+                    destination_ratios=destination_ratios,
                     duration_seconds=duration_seconds,
                     modifier_flags=modifier_flags,
                     condition_deadline=started + wait_timeout,

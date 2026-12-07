@@ -93,6 +93,8 @@ class Element:
     def click(
         self,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -101,6 +103,8 @@ class Element:
         owner._click(
             self,
             operation,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -108,6 +112,8 @@ class Element:
     def double_click(
         self,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -116,6 +122,8 @@ class Element:
         owner._double_click(
             self,
             operation,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -123,6 +131,8 @@ class Element:
     def right_click(
         self,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -131,6 +141,8 @@ class Element:
         owner._right_click(
             self,
             operation,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -138,6 +150,8 @@ class Element:
     def hover(
         self,
         *,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -146,6 +160,8 @@ class Element:
         owner._hover(
             self,
             operation,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -154,6 +170,8 @@ class Element:
         self,
         *,
         duration_ms: int = 500,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -163,6 +181,8 @@ class Element:
             self,
             operation,
             duration_ms=duration_ms,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -217,6 +237,8 @@ class Element:
         *,
         delta_x: float,
         delta_y: float,
+        x_ratio: float | None = None,
+        y_ratio: float | None = None,
         key_modifier_flags: int | None = None,
         wait_timeout_seconds: float = 15.0,
         control: OperationControl | None = None,
@@ -227,6 +249,8 @@ class Element:
             operation,
             delta_x=delta_x,
             delta_y=delta_y,
+            x_ratio=x_ratio,
+            y_ratio=y_ratio,
             key_modifier_flags=key_modifier_flags,
             wait_timeout_seconds=wait_timeout_seconds,
         )
@@ -338,6 +362,8 @@ class Element:
         self,
         destination: Element,
         *,
+        source_x_ratio: float = 0.5,
+        source_y_ratio: float = 0.5,
         destination_x_ratio: float = 0.5,
         destination_y_ratio: float = 0.5,
         duration_ms: int | None = None,
@@ -350,6 +376,8 @@ class Element:
             self,
             destination,
             operation,
+            source_x_ratio=source_x_ratio,
+            source_y_ratio=source_y_ratio,
             destination_x_ratio=destination_x_ratio,
             destination_y_ratio=destination_y_ratio,
             duration_ms=duration_ms,

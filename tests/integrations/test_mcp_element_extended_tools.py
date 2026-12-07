@@ -359,7 +359,7 @@ def test_ime_and_four_gestures_use_public_automation_actions(
     }
     assert service.of_kind("drag")[0].body == {
         "script": "mobile: dragGesture",
-        "args": [{"elementId": "source", "endX": 17, "endY": 49}],
+        "args": [{"startX": 25, "startY": 40, "endX": 18, "endY": 50}],
     }
     child_finds = [
         request

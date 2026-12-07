@@ -8,7 +8,7 @@ import re
 import stat
 import time
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeAlias, cast
 
@@ -16,9 +16,10 @@ from appium.webdriver.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 
 from ._element import Element
+from ._element_coordinates import _ensure_points_visible, _read_relative_point
 from ._element_target import _wait_for_displayed_elements, _wait_for_ready_element
 from ._macos_keyboard import MacKeyStroke
-from ._models import CommandError, InvalidRequestError, OperationTimeoutError
+from ._models import InvalidRequestError, OperationTimeoutError
 
 if TYPE_CHECKING:
     from ._session import _SessionOperationGateway
@@ -27,8 +28,6 @@ if TYPE_CHECKING:
 _Number: TypeAlias = int | float
 _Direction: TypeAlias = Literal["up", "down", "left", "right"]
 _DIRECTIONS = frozenset({"up", "down", "left", "right"})
-_JAVA_INT_MIN = -(2**31)
-_JAVA_INT_MAX = 2**31 - 1
 _MAC_BUNDLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,254}")
 _NAMED_KEYS = frozenset(
     {
@@ -241,6 +240,33 @@ def _budget_gate(gateway: _SessionOperationGateway, duration_seconds: float) -> 
         raise gateway.failure(OperationTimeoutError, "operation_timeout", "not_sent")
 
 
+def _macos_target_payload(
+    driver: WebDriver,
+    element: Element,
+    gateway: _SessionOperationGateway,
+    condition_deadline: float,
+    *,
+    ratios: tuple[_Number, _Number] | None,
+    require_enabled: bool,
+) -> dict[str, object]:
+    def prepare(resolved: tuple[WebElement, ...]) -> dict[str, object]:
+        target = resolved[0]
+        if ratios is None:
+            return {"elementId": target.id}
+        point = _read_relative_point(target, ratios, gateway, condition_deadline)
+        _ensure_points_visible(driver, "macos", (point,), gateway, condition_deadline)
+        return {"x": point[0], "y": point[1]}
+
+    return _wait_for_displayed_elements(
+        driver,
+        ((element, "target"),),
+        gateway,
+        condition_deadline,
+        prepare=prepare,
+        require_enabled=require_enabled,
+    )
+
+
 def _perform_macos_element_action(
     driver: WebDriver,
     element: Element,
@@ -248,24 +274,19 @@ def _perform_macos_element_action(
     *,
     script: Literal["click", "doubleClick", "rightClick", "hover", "press"],
     modifier_flags: int | None,
+    ratios: tuple[_Number, _Number] | None,
     condition_deadline: float,
     duration_seconds: float | None = None,
 ) -> None:
-    target = (
-        _wait_for_displayed_elements(
-            driver,
-            ((element, "target"),),
-            gateway,
-            condition_deadline,
-            prepare=lambda resolved: resolved[0],
-        )
-        if script == "hover"
-        else _wait_for_ready_element(driver, element, gateway, condition_deadline)
+    payload = _macos_target_payload(
+        driver,
+        element,
+        gateway,
+        condition_deadline,
+        ratios=ratios,
+        require_enabled=script != "hover",
     )
-    payload: dict[str, object] = {
-        "elementId": target.id,
-        **_modifier_payload(modifier_flags),
-    }
+    payload.update(_modifier_payload(modifier_flags))
     if duration_seconds is not None:
         _budget_gate(gateway, duration_seconds)
         payload["duration"] = duration_seconds
@@ -300,21 +321,19 @@ def _perform_macos_element_scroll(
     delta_x: float,
     delta_y: float,
     modifier_flags: int | None,
+    ratios: tuple[_Number, _Number] | None,
     condition_deadline: float,
 ) -> None:
-    target = _wait_for_displayed_elements(
+    payload = _macos_target_payload(
         driver,
-        ((element, "target"),),
+        element,
         gateway,
         condition_deadline,
-        prepare=lambda resolved: resolved[0],
+        ratios=ratios,
+        require_enabled=False,
     )
-    payload = {
-        "elementId": target.id,
-        "deltaX": delta_x,
-        "deltaY": delta_y,
-        **_modifier_payload(modifier_flags),
-    }
+    payload.update(deltaX=delta_x, deltaY=delta_y)
+    payload.update(_modifier_payload(modifier_flags))
     gateway.mutation_action(
         lambda: _none(driver.execute_script("macos: scroll", payload))
     )
@@ -351,59 +370,29 @@ def _perform_macos_element_swipe(
     gateway.complete("action_completed")
 
 
-def _rect(
-    element: WebElement,
-    gateway: _SessionOperationGateway,
-    condition_deadline: float,
-) -> tuple[int, int, int, int]:
-    value = gateway.wait_request(lambda: element.rect, condition_deadline)
-    if not isinstance(value, Mapping):
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    parts = tuple(value.get(name) for name in ("x", "y", "width", "height"))
-    if not all(type(part) is int for part in parts):
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    x, y, width, height = cast(tuple[int, int, int, int], parts)
-    if width <= 0 or height <= 0:
-        raise gateway.failure(CommandError, "command_failed", "response_received")
-    return x, y, width, height
-
-
-def _interior_coordinate(origin: int, size: int, ratio: _Number) -> int:
-    if ratio == 0:
-        return origin
-    if ratio == 1:
-        return origin + size - 1
-    return origin + math.floor(ratio * (size - 1))
-
-
 def _perform_macos_drag(
     driver: WebDriver,
     source: Element,
     destination: Element,
     gateway: _SessionOperationGateway,
     *,
-    x_ratio: _Number,
-    y_ratio: _Number,
+    source_ratios: tuple[_Number, _Number],
+    destination_ratios: tuple[_Number, _Number],
     duration_seconds: float,
     modifier_flags: int | None,
     condition_deadline: float,
 ) -> None:
     def prepare(resolved: tuple[WebElement, ...]) -> tuple[int, int, int, int]:
-        source_x, source_y, source_width, source_height = _rect(
-            resolved[0], gateway, condition_deadline
+        start = _read_relative_point(
+            resolved[0], source_ratios, gateway, condition_deadline
         )
-        dest_x, dest_y, dest_width, dest_height = _rect(
-            resolved[1], gateway, condition_deadline
+        end = _read_relative_point(
+            resolved[1], destination_ratios, gateway, condition_deadline
         )
-        coordinates = (
-            source_x + source_width // 2,
-            source_y + source_height // 2,
-            _interior_coordinate(dest_x, dest_width, x_ratio),
-            _interior_coordinate(dest_y, dest_height, y_ratio),
+        _ensure_points_visible(
+            driver, "macos", (start, end), gateway, condition_deadline
         )
-        if not all(_JAVA_INT_MIN <= value <= _JAVA_INT_MAX for value in coordinates):
-            raise gateway.failure(CommandError, "command_failed", "response_received")
-        return coordinates
+        return start[0], start[1], end[0], end[1]
 
     start_x, start_y, end_x, end_y = _wait_for_displayed_elements(
         driver,

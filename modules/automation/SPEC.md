@@ -869,3 +869,37 @@ Device.device_time(*, control: OperationControl | None = None) -> DeviceTime
 - 公开新增 `Device.press_button(name: Literal["home", "volumeUp", "volumeDown", "action", "camera"], *, control: OperationControl | None = None) -> None`（经 `appium-webdriveragent@16.17.7` `XCUIDevice+FBHelpers.m` 核实 iOS 非 tvOS 分支忽略按键时长，故不提供 `duration_seconds` 参数）：在 `platform="ios"` 发送一次 `mobile: pressButton`（`{"name": name}`，模拟器或不支持该物理键的设备按上游错误映射为 `CommandError/command_failed/response_received`），在 Android/Mac2 完成 `name` 纯值校验后零请求返回 `unsupported_operation/not_sent`。
 - 系统级 `Device.send_keys` 发送一次 `mobile: keys`（`{"keys": payload}`）；`hide_keyboard` 发送一次 `mobile: hideKeyboard`，载荷固定为 `{"keys": ["done", "Done", "return", "Return", "go", "Go", "search", "Search", "send", "Send", "next", "Next", "hide", "Hide keyboard"]}`：执行成功返回 `True`；若已收到 WDA `InvalidElementState` 或包含 `Did not know how to dismiss the keyboard` 的确定性失败响应则返回 `False`，其他服务器错误、死会话、超时、取消与 `response_unknown` 仍保持原错误语义，不增加重试、back 或点击兜底。`get_clipboard_text`/`set_clipboard_text`（拒绝非 `None` `label`）映射 `mobile: getClipboard`/`mobile: setClipboard`（`contentType="plaintext"`，严格 Base64/UTF-8，上限 65,536 bytes）；`accept_alert`/`dismiss_alert` 复用 `mobile: alert`。
 - 应用管理：`activate_app`、`terminate_app`、`query_app_state` 按 Apple bundle ID 校验并映射 `mobile: activateApp`（`None`）、`mobile: terminateApp`（`bool`）、`mobile: queryAppState`（`0..4` 实际 `int`）；`launch_app` 在 iOS 要求非空 `bundle_id` 且 `app_path is None`（非 `None` `app_path` 语法校验后零请求 `unsupported_operation/not_sent`），发送一次 `mobile: launchApp`；`install_app` 在 iOS 拒绝 `allow_test_packages=True`（`unsupported_operation/not_sent`），复用全链非 symlink `.app` 目录（含顶层 `Info.plist`）或 `.ipa` 普通文件校验（同样遵循客户端校验与独立 Appium 进程重开之间的固有 TOCTOU 边界，不声称校验后的防替换保证）及显式预算 `1..300000` ms `timeoutMs` 派生，发送一次 `mobile: installApp`（`{"app": str(app_path), ...}`）；`remove_app` 按 bundle ID 发送一次 `mobile: removeApp`（`{"bundleId": app_id}`）并返回严格 `bool`。受控错误、日志、证据与异常脱敏严禁回显动作级 `app_path`、启动 `arguments`、`bundle_id`/`app_id`、剪贴板内容、按键序列、物理键名或坐标；Android/Mac2 专属 `back`、`press_keycode`、`long_press_keycode`、`status_bar`、`click_at`、`hover_at`、`scroll_at` 在 iOS 零请求返回 `unsupported_operation/not_sent`。
+
+## AUTO-ELEMENT-RELATIVE-ANCHOR Element-Relative Pointer Targeting
+
+本节定义 Issue #93、FSQ-lab/FSQ#159 Phase 2 的增量，并替代 AIF-04、AIF-06、AIF-ED、AUTO-MAC-01B 与 AUTO-IOS-01B 中冲突的指针落点、拖放几何及平台分派语句；其他等待、唯一性、displayed/enabled 前置、预算、no-replay、错误、cleanup、返回值和平台限制保持不变。
+
+### Public Interface
+
+- `Element.click`、`Element.double_click` 与 `Element.long_click` 在 Android、iOS、macOS 上增加 keyword-only `x_ratio: float | None = None, y_ratio: float | None = None`；现有 `wait_timeout_seconds`、`control`、`long_click.duration_ms` 及 macOS 可用的 `key_modifier_flags` 保持。
+- macOS 的 `Element.right_click`、`Element.hover` 与 `Element.scroll_by` 同样增加 keyword-only `x_ratio: float | None = None, y_ratio: float | None = None`；现有 delta、wait、control 与 `key_modifier_flags` 参数保持。
+- `Element.drag_and_drop` 的规范签名为 `Element.drag_and_drop(destination: Element, *, source_x_ratio: float = 0.5, source_y_ratio: float = 0.5, destination_x_ratio: float = 0.5, destination_y_ratio: float = 0.5, duration_ms: int | None = None, key_modifier_flags: int | None = None, wait_timeout_seconds: float = 15.0, control: OperationControl | None = None) -> None`。既有平台 duration/modifier 限制保持；四个 ratio 都使用本节统一几何合同。
+- 不新增 `Device.long_press_at`、`Device.double_tap_at` 或其他绝对坐标 Interface，不暴露 raw W3C `performActions`。ratio 为 `None` 只适用于前两项成对可选参数；drag 的四个 ratio 均为显式数值且各自默认 `0.5`。
+
+### Validation And Unified Geometry
+
+- 可选 `x_ratio` / `y_ratio` 必须同为 `None`，或同为排除 `bool` 的实际 `int | float`、有限且满足 `0.0 <= ratio <= 1.0`；drag 的四个 ratio 分别遵循同一数值规则。字符串、`bool`、`NaN`、正负 `Inf`、越界值及半指定 pair 必须在 Session gate、rect/尺寸读取和任何设备请求前抛 `InvalidRequestError/invalid_argument/not_sent`，不得强转、归一化或 clamp ratio。
+- ratio 非 `None` 时，最终成功轮读取目标 rect；rect 必须完整包含有限的 `left/top/width/height` 几何，且 `width > 0`、`height > 0`。缺失、非数值、非有限、零或负面积确定性返回 `InvalidRequestError/invalid_argument`，且 final 动作 `not_sent`。pre-action rect 读取的 known/unknown、stale 与 Session 生命周期仍沿既有 gateway 合同。
+- Automation 只允许一个内部 element-relative coordinate helper。令 `right = left + width`、`bottom = top + height`，每个轴使用 Python 3.11 `round` 后按元素内部半开区间钳制：`target_x = max(left, min(right - 1, round(left + width * x_ratio)))`、`target_y = max(top, min(bottom - 1, round(top + height * y_ratio)))`。click-family、right-click、hover、scroll anchor 及 drag source/destination 均调用该 helper；不得保留 AIF-06 原 `floor(ratio * (size - 1))` 第二套公式。
+- 该公式必须令 1px 控件的所有合法 ratio 落在唯一内部点，并令 `0.0` / `1.0` 分别落在首点 / 末点；只允许元素内部钳制，禁止把屏外点静默钳制到 screen/display 边缘。
+- 元素内坐标计算后、final 动作前执行平台可见区校验。Android 使用既有权威默认 display 物理像素尺寸，iOS 使用既有权威全屏逻辑点尺寸，并要求 `0 <= target_x < display_w` 且 `0 <= target_y < display_h`；任一轴屏外 fail-closed 为 `InvalidRequestError/invalid_argument/not_sent`。macOS 使用既有受支持 display topology 的逻辑点 rect 判断 target 是否位于至少一个获证显示区域，不得硬编码 `x >= 0` 或把负全局坐标本身视为非法。尺寸/拓扑响应畸形沿既有 `CommandError/response_received` 合同，且 final 动作不发送。
+- `x_ratio is None and y_ratio is None` 时不得读取 rect 或 display/screen topology，100% 沿用既有 element-id/中心路径、载荷、请求数量、completed steps 与错误语义；这是零回归兼容合同。
+
+### Platform Dispatch
+
+- Android 在 ratio 非 `None` 时以计算后的 `x`、`y` 分别发送一次 `mobile: clickGesture`、`mobile: doubleClickGesture`、`mobile: longClickGesture`；long click 保留整数 `duration`。不得同时发送 elementId 造成上游重新选择中心，不得 fallback 到绝对 `Device` Interface 或 W3C actions。
+- iOS 在 ratio 非 `None` 时分别使用 `mobile: tap`、`mobile: doubleTap`、`mobile: touchAndHold`；先在屏幕坐标系中校验结果，再发送同一轮的 `elementId` 与相对其 rect 原点的 `x`、`y`。touch-and-hold 保留秒制 `duration_ms / 1000.0`。ratio 均为 `None` 时 `click` 继续走既有 W3C `WebElement.click()`，double/long 继续走既有 elementId payload。
+- macOS 在 ratio 非 `None` 时分别向既有 `macos: click`、`macos: doubleClick`、`macos: press`、`macos: rightClick`、`macos: hover`、`macos: scroll` 发送计算后的坐标；所有适用动作原样保留 `keyModifierFlags`。drag 向 `macos: clickAndDrag` 发送统一 helper 计算的 source/destination 坐标并保留 `keyModifierFlags` 与 duration。ratio 均为 `None` 时 click-family/right-click/hover/scroll 保持既有元素中心路径。
+- Android `drag_and_drop` 继续发送一次 `mobile: dragGesture`，以屏幕坐标 `startX/startY`、`endX/endY` 派发，不发送 elementId。iOS `drag_and_drop` 发送一次 `mobile: dragFromToForDuration`，两个屏幕落点校验后均转换为同一 source rect 原点的偏移，载荷包含该 source `elementId`。macOS 如上使用 `macos: clickAndDrag`。三平台不得重放或回滚 final 动作。
+- iOS 锚点规则依据 [XCUITest 12.22.8 gesture 转发](https://github.com/appium/appium-xcuitest-driver/blob/v12.22.8/lib/commands/gesture.ts) 与 [WDA 16.17.7 手势处理](https://unpkg.com/appium-webdriveragent@16.17.7/WebDriverAgentLib/Commands/FBElementCommands.m)：同一临时元素的 name 路由须证明其为非 Application 的 XCUI 类型，才能使用该元素坐标锚点；缺失或无法证明时 `CommandError/command_failed/response_received`，不派发。Application 类型由 WDA 走另一套显示器相关坐标路径，不猜测其原点。该门禁不改变 `None` 分支，不增加依赖或 fallback。
+
+### Errors And Verification
+
+- ratio 纯值错误优先于 busy、Session 状态与任何 I/O；rect/可见区错误发生在已完成必要只读请求之后，但必须保证 final 动作 `not_sent`。所有错误继续携带唯一 operation_id、有序 completed_steps/cleanup_errors，且不得回显 locator、元素文本或未净化上游响应。
+- 永久受控协议测试必须覆盖三平台每个新增动作的精确 script/payload、ratio `None` 零回归、半指定 pair、`bool`/字符串/`NaN`/`Inf`/越界、损坏与非正面积 rect、1px、`0.0`/`0.5`/`1.0`、Python round 边界、移动端四边屏外、macOS 受支持显示拓扑、modifier/duration 保留、pre-action stale、known/unknown、取消/超时与 final no-replay。拖放须同时覆盖 source/destination 统一公式及三平台分派。
+- 验证使用既有锁定 Appium/Selenium 客户端与临时 HTTP 协议服务，并运行聚焦 pytest、Ruff、strict mypy 与 Automation 模块测试；零新增或升级依赖。无真实设备操作授权，故受控测试不得被表述为 Android/iOS/macOS 真机验收；公共 Interface 与跨仓契约要求实现差异接受独立只读审查后方可完成。
